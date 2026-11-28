@@ -112,6 +112,7 @@ import kotlinx.coroutines.launch
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
+import com.aicode.core.ui.floating.rememberFloatingWindowPressModifier
 import com.aicode.feature.vnc.domain.VncServiceState
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronDown
@@ -160,6 +161,8 @@ private const val XK_DELETE = 0xFFFF
 internal fun VncOverlayWindow(
     viewModel: VncOverlayViewModel,
     modifier: Modifier = Modifier,
+    /** 窗口/触控板/最小化球上任意按下时回调（不消费事件）：同层多浮窗重叠时点击置顶用。 */
+    onWindowPressed: (() -> Unit)? = null,
 ) {
     val window by viewModel.window.collectAsStateWithLifecycle()
 
@@ -230,6 +233,7 @@ internal fun VncOverlayWindow(
                 connected = connected,
                 parentWidth = maxWidth,
                 parentHeight = maxHeight,
+                onPressed = onWindowPressed,
             )
         } else {
             FloatingVncWindow(
@@ -239,6 +243,7 @@ internal fun VncOverlayWindow(
                 connected = connected,
                 parentWidth = maxWidth,
                 parentHeight = maxHeight,
+                onWindowPressed = onWindowPressed,
             )
         }
     }
@@ -252,6 +257,7 @@ private fun FloatingVncWindow(
     connected: Boolean,
     parentWidth: Dp,
     parentHeight: Dp,
+    onWindowPressed: (() -> Unit)? = null,
 ) {
     // 默认尺寸按「竖屏 3:4 的远端画面」推导：先定画面宽度，再按 3:4 算画面高度，
     // 最后加上下方按键条的固定高度。这样默认打开与「重置位置」时画面天然贴合、
@@ -299,7 +305,8 @@ private fun FloatingVncWindow(
             .size(winWidth, winHeight)
             // 用户要求接近直角的窗体：只留 2dp，视觉上仍是圆角但不占空间。
             .shadow(6.dp, RoundedCornerShape(2.dp))
-            .clip(RoundedCornerShape(2.dp)),
+            .clip(RoundedCornerShape(2.dp))
+            .then(rememberFloatingWindowPressModifier(onWindowPressed)),
     ) {
         VncWindowSurface(
             viewModel = viewModel,
@@ -332,7 +339,8 @@ private fun FloatingVncWindow(
                 .offset { IntOffset(offX.roundToPx(), padY.roundToPx()) }
                 .size(padWidth, padHeight)
                 .shadow(6.dp, RoundedCornerShape(12.dp))
-                .clip(RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(12.dp))
+                .then(rememberFloatingWindowPressModifier(onWindowPressed)),
         ) {
             VncTrackpadPad(
                 onMove = { dx, dy -> viewModel.trackpadMove(dx, dy) },
@@ -1024,6 +1032,7 @@ private fun MinimizedBall(
     connected: Boolean,
     parentWidth: Dp,
     parentHeight: Dp,
+    onPressed: (() -> Unit)? = null,
 ) {
     // 44dp 紧配：56dp 的圆视觉过大，与 20dp 图标不匹配（用户反馈“底部的圆太大”）。
     val ballSize = 44.dp
@@ -1057,6 +1066,7 @@ private fun MinimizedBall(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    onPressed?.invoke()
                     down.consume()
                     var moved = false
                     drag(down.id) { change ->

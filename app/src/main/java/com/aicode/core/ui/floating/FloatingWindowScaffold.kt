@@ -2,6 +2,8 @@ package com.aicode.core.ui.floating
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,8 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +78,42 @@ class FloatingWindowState(initial: FloatingWindowGeometry) {
 }
 
 /**
+ * 同层浮窗 z 序账本：多个浮窗挂在宿主同一 Box 下时共享一份，点击谁就把谁的 z 序提到最大。
+ * 宿主用 `Modifier.zIndex(overlayZOrder.zOf(id))` 读取，浮窗按下回调里调 [raise]；
+ * 未被点过的浮窗 z 序为 0，保持组合顺序兜底。
+ */
+@Stable
+class OverlayZOrder {
+    private var seq = 0
+    private val zMap = mutableStateMapOf<String, Int>()
+
+    /** 指定浮窗当前 z 序（未被点过 = 0，随组合顺序兜底）。 */
+    fun zOf(id: String): Float = (zMap[id] ?: 0).toFloat()
+
+    /** 把指定浮窗提升到同层最顶。 */
+    fun raise(id: String) {
+        zMap[id] = ++seq
+    }
+}
+
+/**
+ * 浮窗按压观察 Modifier：旁路监听窗口内的按下事件——不消费、不拦截子控件手势，
+ * 子节点把按下消费掉（WebView、输入框、拖动条等）也能收到；
+ * 用于「点击浮窗把它提到同层最顶」。[onPressed] 为 null 时不挂任何手势节点。
+ */
+@Composable
+internal fun rememberFloatingWindowPressModifier(onPressed: (() -> Unit)?): Modifier {
+    if (onPressed == null) return Modifier
+    val currentOnPressed by rememberUpdatedState(onPressed)
+    return Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            currentOnPressed?.invoke()
+        }
+    }
+}
+
+/**
  * 可拖动 / 可缩放的通用浮窗容器。
  *
  * 只负责几何与外壳（标题栏、最小化球、缩放手柄），内容通过 [content] 注入；
@@ -89,6 +129,8 @@ fun FloatingWindowScaffold(
     headerActions: @Composable RowScope.() -> Unit = {},
     /** 底部动作栏；为 null 时不占位、不画分隔线。 */
     footer: (@Composable () -> Unit)? = null,
+    /** 窗口或最小化球上任意按下时回调（不消费事件）：同层多浮窗重叠时点击置顶用。 */
+    onWindowPressed: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -130,7 +172,8 @@ fun FloatingWindowScaffold(
             MinimizedBall(
                 x = x,
                 y = y,
-                onRestore = { state.minimized = false }
+                onRestore = { state.minimized = false },
+                onPressed = onWindowPressed
             )
             return@BoxWithConstraints
         }
@@ -138,7 +181,8 @@ fun FloatingWindowScaffold(
         Surface(
             modifier = Modifier
                 .offset { IntOffset(x.roundToPx(), y.roundToPx()) }
-                .size(width, height),
+                .size(width, height)
+                .then(rememberFloatingWindowPressModifier(onWindowPressed)),
             shape = RoundedCornerShape(Radius.lg),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
@@ -255,11 +299,17 @@ private fun ResizeHandle(
 }
 
 @Composable
-private fun MinimizedBall(x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp, onRestore: () -> Unit) {
+private fun MinimizedBall(
+    x: androidx.compose.ui.unit.Dp,
+    y: androidx.compose.ui.unit.Dp,
+    onRestore: () -> Unit,
+    onPressed: (() -> Unit)? = null
+) {
     Surface(
         modifier = Modifier
             .offset { IntOffset(x.roundToPx(), y.roundToPx()) }
             .size(48.dp)
+            .then(rememberFloatingWindowPressModifier(onPressed))
             .clickable(onClick = onRestore),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primary,

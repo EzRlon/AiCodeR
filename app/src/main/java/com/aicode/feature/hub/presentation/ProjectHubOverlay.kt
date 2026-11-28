@@ -80,7 +80,12 @@ private val HUB_TABS = listOf(
  * 底栏为窗口宽度自适应的紧凑版（任意缩放都完整显示五项）。
  */
 @Composable
-fun ProjectHubOverlay(viewModel: ProjectHubViewModel, onClose: () -> Unit) {
+fun ProjectHubOverlay(
+    viewModel: ProjectHubViewModel,
+    onClose: () -> Unit,
+    /** 窗口/最小化球上任意按下时回调（不消费事件）：同层多浮窗重叠时点击置顶用。 */
+    onWindowPressed: (() -> Unit)? = null
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val windowState = rememberWindowState(viewModel)
     val pagerState = rememberPagerState(initialPage = 0) { HUB_TAB_COUNT }
@@ -108,6 +113,7 @@ fun ProjectHubOverlay(viewModel: ProjectHubViewModel, onClose: () -> Unit) {
         state = windowState,
         onClose = onClose,
         onGeometryCommitted = viewModel::updateGeometry,
+        onWindowPressed = onWindowPressed,
         headerActions = {
             if (state.loading) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -160,13 +166,10 @@ private fun HubCompactTabBar(
         val iconSize = if (maxWidth < 300.dp) 18.dp else 20.dp
         val fontSize = if (maxWidth < 300.dp) 9.sp else 10.sp
         val scope = androidx.compose.runtime.rememberCoroutineScope()
+        // 无卡片底栏：只留图标+文字+选中态变色，不再画底栏卡片与每键的选中底色。
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .background(
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-                )
                 .padding(horizontal = Spacing.xs, vertical = 4.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -176,11 +179,6 @@ private fun HubCompactTabBar(
                 Column(
                     modifier = Modifier
                         .width(itemWidth)
-                        .clip(RoundedCornerShape(Radius.sm))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                            else androidx.compose.ui.graphics.Color.Transparent
-                        )
                         .clickable {
                             scope.launch { pagerState.animateScrollToPage(index) }
                         }

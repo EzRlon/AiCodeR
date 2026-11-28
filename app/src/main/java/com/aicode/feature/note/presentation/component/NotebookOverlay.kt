@@ -62,7 +62,9 @@ internal fun NotebookOverlay(
     /** 随记右侧动作（整理/总结/提取待办）：(指令, 文本) → 改写结果。 */
     onTransform: suspend (String, String) -> String? = { _, _ -> null },
     onSend: (String) -> Boolean,
-    noteEditorViewModel: NoteEditorViewModel = hiltViewModel()
+    noteEditorViewModel: NoteEditorViewModel = hiltViewModel(),
+    /** 窗口/最小化球上任意按下时回调（不消费事件）：同层多浮窗重叠时点击置顶用。 */
+    onWindowPressed: (() -> Unit)? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -103,6 +105,7 @@ internal fun NotebookOverlay(
             onClose()
         },
         onGeometryCommitted = viewModel::updateGeometry,
+        onWindowPressed = onWindowPressed,
         headerActions = {
             SaveStateLabel(state.saveState)
             Box {

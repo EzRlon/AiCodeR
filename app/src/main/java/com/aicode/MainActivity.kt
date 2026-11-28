@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,6 +86,7 @@ import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.PAGE_MOTION_MS
 import com.aicode.core.ui.VerticalSplitHandle
 import com.aicode.core.ui.drawerWidth
+import com.aicode.core.ui.floating.OverlayZOrder
 import com.aicode.core.ui.isExpandedWidth
 import com.aicode.core.ui.isAnimationDisabled
 import com.aicode.core.ui.isRtlLayout
@@ -466,6 +468,14 @@ class MainActivity : ComponentActivity() {
 
 /** 大屏右栏默认占宽比，以及拖拽分栏的上下限——两边都至少留 30% 宽度。 */
 private const val DEFAULT_PANE_SPLIT = 0.5f
+
+/** 同层浮窗 z 序账本里的窗口 id：VNC 悬浮小窗 / 项目中心 / 随记。 */
+private const val OVERLAY_WINDOW_ID_VNC = "vnc"
+private const val OVERLAY_WINDOW_ID_HUB = "hub"
+private const val OVERLAY_WINDOW_ID_NOTEBOOK = "notebook"
+
+/** 标注画布固定层顶：浮窗点击置顶后 z 序会持续增大，画布用远超其可达的量级压住它们。 */
+private const val ANNOTATION_CANVAS_TOP_Z = 1_000_000f
 private const val MIN_PANE_SPLIT = 0.3f
 private const val MAX_PANE_SPLIT = 0.7f
 
@@ -1377,61 +1387,77 @@ fun AppNavigation(
     // VNC 浮窗：挂在根 Box 而不是 navBody 内。全屏态要盖住侧栏和底部输入框，
     // 留在 navBody 里就只能铺满内容区，侧栏依然占着横向空间（横屏下画面被挤成竖条）。
     // 非全屏时它仍是一个跟随拖动的小窗，行为与之前一致。
-    VncOverlayWindow(viewModel = vncOverlayViewModel)
+    // 同层多浮窗（VNC/项目中心/随记）重叠时点击谁谁置顶：z 序记在 overlayZOrder，按下即提升。
+    val overlayZOrder = remember { OverlayZOrder() }
+    Box(Modifier.zIndex(overlayZOrder.zOf(OVERLAY_WINDOW_ID_VNC))) {
+        VncOverlayWindow(
+            viewModel = vncOverlayViewModel,
+            onWindowPressed = { overlayZOrder.raise(OVERLAY_WINDOW_ID_VNC) }
+        )
+    }
 
     // 项目中心浮窗：与随记同层挂载（可拖拽/缩放/最小化），盖住导航内容与侧栏。
     if (hubOpen) {
-        com.aicode.feature.hub.presentation.ProjectHubOverlay(
-            viewModel = projectHubViewModel,
-            onClose = appOverlayViewModel::closeHub
-        )
+        Box(Modifier.zIndex(overlayZOrder.zOf(OVERLAY_WINDOW_ID_HUB))) {
+            com.aicode.feature.hub.presentation.ProjectHubOverlay(
+                viewModel = projectHubViewModel,
+                onClose = appOverlayViewModel::closeHub,
+                onWindowPressed = { overlayZOrder.raise(OVERLAY_WINDOW_ID_HUB) }
+            )
+        }
     }
 
     // 随记浮窗：与 VNC 同层挂载，盖住导航内容与侧栏；不会打断会话可见性。
     // 润色与发送由 Activity 级 agentViewModel 提供，浮窗本身不跨 feature 引用 AI 能力。
     if (notebookOpen) {
-        NotebookOverlay(
-            viewModel = notebookViewModel,
-            onClose = appOverlayViewModel::closeNotebook,
-            onPolish = { text -> agentViewModel.polishTextExternal(text) },
-            onTransform = { instruction, text -> agentViewModel.transformNoteText(text, instruction) },
-            // 没有当前会话时直接判失败：enqueueAgentRequest 在 sid 为空时会走新建流程，
-            // 用户预期是「交给当前会话」，不应静默开一个新会话。
-            onSend = { text ->
-                agentViewModel.currentSessionId.value != null && agentViewModel.enqueueAgentRequest(text)
-            }
-        )
+        Box(Modifier.zIndex(overlayZOrder.zOf(OVERLAY_WINDOW_ID_NOTEBOOK))) {
+            NotebookOverlay(
+                viewModel = notebookViewModel,
+                onClose = appOverlayViewModel::closeNotebook,
+                onPolish = { text -> agentViewModel.polishTextExternal(text) },
+                onTransform = { instruction, text -> agentViewModel.transformNoteText(text, instruction) },
+                // 没有当前会话时直接判失败：enqueueAgentRequest 在 sid 为空时会走新建流程，
+                // 用户预期是「交给当前会话」，不应静默开一个新会话。
+                onSend = { text ->
+                    agentViewModel.currentSessionId.value != null && agentViewModel.enqueueAgentRequest(text)
+                },
+                onWindowPressed = { overlayZOrder.raise(OVERLAY_WINDOW_ID_NOTEBOOK) }
+            )
+        }
     }
 
     // 标注中心统一画布（全局宿主）：一块画布 + 一条工具架，未定格时透明穿透可圈画真实界面，
     // 定格后底图精画，保存入账本；不再有「跳旧界面」的第二套标注编辑器。
     if (annotationCanvasActive) {
-        AnnotationCanvasScreen(
-            annotationViewModel = annotationViewModel,
-            onSummaryReady = { text, items ->
-                // 汇总注入：文本进草稿，图片作待发附件（聊天面板读文件转 base64）；发出即推进状态机
-                agentViewModel.queueExternalText(text)
-                agentViewModel.queueExternalAttachments(
-                    items.map { item ->
-                        AgentAttachment(
-                            fileName = item.imagePath.substringAfterLast('/'),
-                            containerPath = item.imagePath,
-                            localPath = "",
-                            mimeType = "image/png",
-                            sizeBytes = 0L,
-                            isImage = true
-                        )
+        // 画布必须始终盖住所有浮窗：浮窗点击置顶后 z 序持续增大，画布固定给到层顶。
+        Box(Modifier.zIndex(ANNOTATION_CANVAS_TOP_Z)) {
+            AnnotationCanvasScreen(
+                annotationViewModel = annotationViewModel,
+                onSummaryReady = { text, items ->
+                    // 汇总注入：文本进草稿，图片作待发附件（聊天面板读文件转 base64）；发出即推进状态机
+                    agentViewModel.queueExternalText(text)
+                    agentViewModel.queueExternalAttachments(
+                        items.map { item ->
+                            AgentAttachment(
+                                fileName = item.imagePath.substringAfterLast('/'),
+                                containerPath = item.imagePath,
+                                localPath = "",
+                                mimeType = "image/png",
+                                sizeBytes = 0L,
+                                isImage = true
+                            )
+                        }
+                    )
+                    Toast.makeText(context, context.getString(R.string.annotation_summary_queued), Toast.LENGTH_SHORT).show()
+                    annotationViewModel.markSent(items)
+                    annotationCanvasActive = false
+                    navController.navigate("chat") {
+                        popUpTo("chat") { inclusive = false }
                     }
-                )
-                Toast.makeText(context, context.getString(R.string.annotation_summary_queued), Toast.LENGTH_SHORT).show()
-                annotationViewModel.markSent(items)
-                annotationCanvasActive = false
-                navController.navigate("chat") {
-                    popUpTo("chat") { inclusive = false }
-                }
-            },
-            onExit = { annotationCanvasActive = false }
-        )
+                },
+                onExit = { annotationCanvasActive = false }
+            )
+        }
     }
 
     // 检查更新弹窗（全局宿主：自动检测与关于页手动检查共用，覆盖所有页面）

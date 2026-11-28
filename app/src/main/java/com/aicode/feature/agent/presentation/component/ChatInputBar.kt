@@ -1904,7 +1904,7 @@ private const val TEAM_AUTO_SCROLL_INTERVAL_MS = 3_000L
 /** 分支区内水平偏移超过该距离才判定为对应分支，避免误触。 */
 private const val VOICE_BRANCH_DX_DP = 50f
 
-/** 底部双翼舞台高度（dp）：翼高为它的 68%（激活 92%），翼宽 = 屏宽 46%。 */
+/** 底部双翼舞台高度（dp）：翼高恒为它的 68%（激活只变色不变大），翼宽 = 屏宽 46%。 */
 private const val VOICE_STAGE_SECTOR_HEIGHT_DP = 160
 
 /** 长按语音的手势分支：SEND=原地松手发送；CANCEL=取消丢弃；TRANSCRIBE=识别结果填回输入框不发送。 */
@@ -2020,23 +2020,16 @@ internal fun VoiceHoldStage(
             }
 
             // 底部双翼（微信同款）：不是圆环弧带，是填充曲面楔形——从侧边高处起、
-            // 凸弧扫向底部中间、底边贴屏幕底；激活侧放大提亮，文字黑字落在翼内。
+            // 凸弧扫向底部中间、底边贴屏幕底；激活侧只提亮不变大（尺寸全程恒定）。
             Canvas(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(VOICE_STAGE_SECTOR_HEIGHT_DP.dp)
             ) {
-                val h = if (dragTarget == VoiceDragTarget.CANCEL) {
-                    size.height * 0.92f
-                } else {
-                    size.height * 0.68f
-                }
-                val hR = if (dragTarget == VoiceDragTarget.TRANSCRIBE) {
-                    size.height * 0.92f
-                } else {
-                    size.height * 0.68f
-                }
+                // 翼高全程恒定：滑动选中只改颜色不改几何，避免激活侧“长大”跳动
+                val h = size.height * 0.68f
+                val hR = h
                 val span = size.width * 0.46f
                 val leftColor = if (dragTarget == VoiceDragTarget.CANCEL) {
                     Color.White.copy(alpha = 0.95f)
@@ -2070,21 +2063,25 @@ internal fun VoiceHoldStage(
                     close()
                 }
                 drawPath(rightPath, rightColor)
-                // 黑字落在翼内偏外侧（微信同款：文字在翼的上部三分之一处）
+                // 翼内文字随翼色同步反色：激活亮翼配深字、未激活淡翼配浅字，保证可读；
+                // 字号与中央提示（titleMedium 16sp）同档，避免小字压在大翼上比例失调。
                 drawIntoCanvas { canvas ->
                     val paint = android.graphics.Paint().apply {
-                        textSize = 15.sp.toPx()
+                        textSize = 16.sp.toPx()
                         isAntiAlias = true
                         textAlign = android.graphics.Paint.Align.CENTER
-                        color = android.graphics.Color.argb(235, 20, 20, 20)
                         isFakeBoldText = true
                     }
+                    val activeText = android.graphics.Color.argb(235, 20, 20, 20)
+                    val idleText = android.graphics.Color.argb(235, 255, 255, 255)
+                    paint.color = if (dragTarget == VoiceDragTarget.CANCEL) activeText else idleText
                     canvas.nativeCanvas.drawText(
                         cancelLabel,
                         span * 0.42f,
                         size.height - h * 0.42f + paint.textSize * 0.35f,
                         paint
                     )
+                    paint.color = if (dragTarget == VoiceDragTarget.TRANSCRIBE) activeText else idleText
                     canvas.nativeCanvas.drawText(
                         transcribeLabel,
                         size.width - span * 0.42f,
