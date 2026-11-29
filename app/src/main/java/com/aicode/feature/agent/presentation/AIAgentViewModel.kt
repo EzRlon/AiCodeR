@@ -3020,6 +3020,30 @@ class AIAgentViewModel @Inject constructor(
                     runCatching {
                         messagePersistenceUseCase.persist(parentId, MessageRole.ASSISTANT, text)
                     }
+                    // 跨会话待办合并：把子会话（子代理）的待办快照合并回父会话，父会话的任务卡
+                    // 能实时看到子代理进度；子代理全部完成后父卡也满足 allDone 自动收起。
+                    // 语义：只复制 subject 命中的完成态待办（改挂到父 sessionId），不搬未完成项，
+                    // 避免父会话卡片被「别人的计划」污染。
+                    runCatching {
+                        val childTodos = todoItemDao.getBySessionOnce(childId)
+                        val parentTodos = todoItemDao.getBySessionOnce(parentId)
+                        val parentSubjects = parentTodos.map { it.subject }.toHashSet()
+                        val now = System.currentTimeMillis()
+                        val completedToMerge = childTodos
+                            .filter { it.status == "COMPLETED" && it.subject in parentSubjects }
+                            .map {
+                                it.copy(
+                                    id = "parent-$parentId-" + it.subject.hashCode(),
+                                    sessionId = parentId,
+                                    createdAt = now,
+                                    updatedAt = now
+                                )
+                            }
+                        if (completedToMerge.isNotEmpty()) {
+                            todoItemDao.upsertAll(completedToMerge)
+                            FileLogger.i(TAG, "子代理完成，合并 ${completedToMerge.size} 项已完成待办回父会话 $parentId")
+                        }
+                    }
                 }
                 android.widget.Toast.makeText(
                     context,

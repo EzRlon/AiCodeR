@@ -2068,6 +2068,9 @@
     <string name="store_expert_install_failed">安装失败，请重试</string>
     <string name="store_tab_mcp">MCP</string>
     <string name="store_search_hint">搜索技能</string>
+    <string name="store_search_hint_mcp">搜索 MCP 服务器</string>
+    <string name="store_search_hint_experts">搜索专家团</string>
+    <string name="store_search_hint_plugins">搜索插件</string>
     <string name="store_search_action">搜索</string>
     <string name="store_retry">重试</string>
     <string name="store_install">安装</string>

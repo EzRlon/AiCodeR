@@ -125,12 +125,26 @@ internal fun StoreScreen(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // 搜索框（所有 tab 均提供，标题下第一屏）：技能/MCP 走服务端搜索，专家团/插件对已加载列表客户端过滤
+        // 搜索框（所有 tab 均提供，标题下第一屏）：技能/MCP 走服务端搜索，专家团/插件对已加载列表客户端过滤。
+        // 提示文案随当前 tab 切换，明确「搜的是什么」。
+        val searchHintRes = when (state.tab) {
+            StoreKind.MCP -> R.string.store_search_hint_mcp
+            StoreKind.EXPERT -> R.string.store_search_hint_experts
+            StoreKind.PLUGIN -> R.string.store_search_hint_plugins
+            StoreKind.SKILL -> R.string.store_search_hint
+        }
         AppTextField(
             value = state.query,
             onValueChange = onQueryChange,
-            label = stringResource(R.string.store_search_hint),
+            label = stringResource(searchHintRes),
             singleLine = true,
+            // 键盘搜索键/回车 = 立即搜索（与放大镜一致），补上「只输不点」也能搜的路径
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onSearch = { onSearch() },
+            ),
             trailingIcon = {
                 IconButton(onClick = onSearch) {
                     Icon(

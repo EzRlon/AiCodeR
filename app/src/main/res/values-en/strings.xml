@@ -2040,6 +2040,9 @@
     <string name="store_expert_install_failed">Install failed, please retry</string>
     <string name="store_tab_mcp">MCP Servers</string>
     <string name="store_search_hint">Search skills</string>
+    <string name="store_search_hint_mcp">Search MCP servers</string>
+    <string name="store_search_hint_experts">Search expert teams</string>
+    <string name="store_search_hint_plugins">Search plugins</string>
     <string name="store_search_action">Search</string>
     <string name="store_retry">Retry</string>
     <string name="store_install">Install</string>

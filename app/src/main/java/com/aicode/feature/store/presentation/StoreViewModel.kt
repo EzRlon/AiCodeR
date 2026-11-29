@@ -48,9 +48,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -217,6 +221,19 @@ class StoreViewModel @Inject constructor(
     init {
         viewModelScope.launch { sourceConfig.load() }
         loadTab(StoreKind.SKILL)
+        // 输入即搜：MCP 走服务端搜索（Registry search 参数），输入停顿 400ms 自动搜索，
+        // 免去「必须点放大镜/回车」才搜；技能/专家/插件由搜索框显式触发 + 客户端实时过滤。
+        viewModelScope.launch {
+            _state
+                .map { it.query to it.tab }
+                .distinctUntilChanged()
+                .collectLatest { (query, tab) ->
+                    if (tab == StoreKind.MCP && query.isNotBlank()) {
+                        delay(400)
+                        search()
+                    }
+                }
+        }
     }
 
     fun setTab(tab: StoreKind) {
