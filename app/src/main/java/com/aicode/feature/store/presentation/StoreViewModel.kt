@@ -243,9 +243,19 @@ class StoreViewModel @Inject constructor(
             loadTab(_state.value.tab)
             return
         }
-        if (_state.value.tab == StoreKind.MCP) {
-            searchMcp(q)
-            return
+        when (_state.value.tab) {
+            StoreKind.MCP -> {
+                searchMcp(q)
+                return
+            }
+            // 专家团 / 插件：无服务端搜索 API，客户端在 UI 层对已加载列表按 q 过滤；
+            // query 非空时保持浏览列表不变（过滤由 TeamsList/PluginList 实时执行），
+            // 这里不触发网络请求，仅清掉一次性的 loading 状态。
+            StoreKind.EXPERT, StoreKind.PLUGIN -> {
+                _state.update { it.copy(searching = false, error = null) }
+                return
+            }
+            StoreKind.SKILL -> Unit
         }
         viewModelScope.launch {
             _state.update { it.copy(searching = true, error = null, loading = true) }

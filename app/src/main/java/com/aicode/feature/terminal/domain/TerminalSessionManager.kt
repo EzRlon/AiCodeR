@@ -145,9 +145,15 @@ class TerminalSessionManager @Inject constructor(
      * 交互 shell 启动命令。-w 已把 cwd 设为 /root/workspace，cd 仅作兜底；裸 sh/bash 在 tty 上自动进交互模式，
      * 靠 ENV=/etc/profile 加载登录环境；exec 让 shell 取代外层 sh -c 成为前台交互 shell。
      * 启动时跑首次初始化菜单（脚本自行判断已完成/已跳过则秒退）；用 `;` 分隔保证脚本任何失败都不阻塞进入 shell。
+     * App 侧预检：基础包已按当前版本完成（或用户曾明确跳过）时直接不跑脚本，避免每次进终端
+     * 都执行 sed/gid 等初始化开销——贴合「第一次装完/明确跳过，只要没删 rootfs 就不再提示」。
      */
     private fun buildInteractiveCommand(): String {
-        val startup = "[ -f /root/.aicode/provision.sh ] && sh /root/.aicode/provision.sh; "
+        val startup = if (containerEngine.isProvisioningHandled()) {
+            ""
+        } else {
+            "[ -f /root/.aicode/provision.sh ] && sh /root/.aicode/provision.sh; "
+        }
         return "cd ~/workspace 2>/dev/null; export ENV=/etc/profile; " +
             startup +
             "export PS1='\\[\\033[01;32m\\]\\u@\\h\\[\\033[00m\\]:\\[\\033[01;34m\\]\\w\\[\\033[00m\\]\\$ '; " +

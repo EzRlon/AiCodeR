@@ -109,7 +109,11 @@ if auto_migs and max_file is not None and auto_migs[0][0] != max_file:
     )
 
 # ---------- 4. 已发布冻结校验 ----------
-_, tags_out = git(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags/v*"])
+# 只认本自建分支的命名空间 v2.*（含 v2.x.y-rcN）：官方 AiCode 的 v1.* tag 是随上游历史
+# 拉进来的（83 个），其迁移号段 62~79 恰好与自建分支本地迁移撞号；把它们当「我们已发布」
+# 会把自建分支自己的迁移误判为「复用已发布号」。自建分支自 v2.0.0 起用独立命名空间打 tag，
+# 冻结校验只保护自建的已发布号。
+_, tags_out = git(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags/v2*"])
 tags = [t.strip() for t in tags_out.splitlines() if t.strip()]
 published_max = 0
 tag_schema = {}  # tag -> schema version

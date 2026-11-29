@@ -55,6 +55,7 @@ class QueuedRequestStore @Inject constructor(
         val isAutoTrigger: Boolean = false,
         val intentType: String? = null,
         val persistUserMessage: Boolean = true,
+        val isPriority: Boolean = false,
         val attachments: List<AttachmentDto> = emptyList(),
         /** 恢复时被丢弃的图片数量（base64 不落盘）。 */
         val droppedImages: Int = 0
@@ -108,6 +109,7 @@ class QueuedRequestStore @Inject constructor(
         isAutoTrigger = isAutoTrigger,
         intentType = intentType,
         persistUserMessage = persistUserMessage,
+        isPriority = isPriority,
         attachments = inputAttachments.map {
             AttachmentDto(
                 fileName = it.fileName,
@@ -141,6 +143,7 @@ class QueuedRequestStore @Inject constructor(
         },
         isAutoTrigger = isAutoTrigger,
         intentType = intentType,
-        persistUserMessage = persistUserMessage
+        persistUserMessage = persistUserMessage,
+        isPriority = isPriority
     )
 }

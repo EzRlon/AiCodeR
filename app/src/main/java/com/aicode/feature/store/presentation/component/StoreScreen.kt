@@ -125,6 +125,29 @@ internal fun StoreScreen(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // 搜索框（所有 tab 均提供，标题下第一屏）：技能/MCP 走服务端搜索，专家团/插件对已加载列表客户端过滤
+        AppTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            label = stringResource(R.string.store_search_hint),
+            singleLine = true,
+            trailingIcon = {
+                IconButton(onClick = onSearch) {
+                    Icon(
+                        FeatherIcons.Search,
+                        contentDescription = stringResource(R.string.store_search_action),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg)
+                .padding(top = Spacing.sm)
+        )
+
+        Spacer(Modifier.size(Spacing.xs))
+
         // Tab：技能 / MCP
         Row(
             modifier = Modifier
@@ -175,30 +198,6 @@ internal fun StoreScreen(
                 )
             }
         }
-        // 搜索框（技能 tab 提供；MCP 不提供搜索）：放大镜收进框内尾部（点击=搜索），
-        // 输入框随容器宽度自适应对齐（验收反馈）。
-        if (state.tab == StoreKind.SKILL) {
-            AppTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                label = stringResource(R.string.store_search_hint),
-                singleLine = true,
-                trailingIcon = {
-                    IconButton(onClick = onSearch) {
-                        Icon(
-                            FeatherIcons.Search,
-                            contentDescription = stringResource(R.string.store_search_action),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg)
-                    .padding(top = Spacing.sm)
-            )
-        }
-
         if (state.translating) {
             Text(
                 text = stringResource(R.string.store_translating),
@@ -984,6 +983,26 @@ private fun TeamList(
         )
         return
     }
+    // 客户端过滤：搜索框 query 命中名称/文件名/简介即保留，其余隐藏；空 query 全量。
+    val q = state.query.trim()
+    val visibleTeams = if (q.isEmpty()) {
+        state.teams
+    } else {
+        state.teams.filter { team ->
+            team.name.contains(q, ignoreCase = true) ||
+                team.fileName.contains(q, ignoreCase = true) ||
+                team.description.contains(q, ignoreCase = true)
+        }
+    }
+    if (visibleTeams.isEmpty() && q.isNotEmpty()) {
+        Text(
+            text = stringResource(R.string.store_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = 24.dp)
+        )
+        return
+    }
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -994,7 +1013,7 @@ private fun TeamList(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(state.teams, key = { it.fileName }) { team ->
+        items(visibleTeams, key = { it.fileName }) { team ->
             val teamTranslation = state.translations[team.storeTranslationKey()]
             val nameZh = teamTranslation?.nameZh.orEmpty()
             val descZh = teamTranslation?.descriptionZh.orEmpty()
@@ -1104,6 +1123,7 @@ private fun PluginList(
     onSourceFilter: (StoreSourceFilter) -> Unit,
     onInstallToAll: (PluginStoreItem) -> Unit
 ) {
+    val q = state.query.trim()
     val filtered = state.plugins
         .filter { t -> state.pluginEngineFilter?.let { it in t.engines } ?: true }
         .filter {
@@ -1112,6 +1132,11 @@ private fun PluginList(
                 StoreSourceFilter.OFFICIAL -> it.origin == StoreOrigin.OFFICIAL
                 StoreSourceFilter.COMMUNITY -> it.origin != StoreOrigin.OFFICIAL
             }
+        }
+        .filter { plugin ->
+            q.isEmpty() || plugin.id.contains(q, ignoreCase = true) ||
+                plugin.name.contains(q, ignoreCase = true) ||
+                plugin.description.contains(q, ignoreCase = true)
         }
 
     Column(modifier = Modifier.fillMaxWidth()) {

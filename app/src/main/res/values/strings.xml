@@ -648,9 +648,8 @@
     <string name="engine_pick_title">切换引擎（对当前会话生效）</string>
     <string name="engine_switch_running">回合进行中，停止后可切换</string>
     <string name="queue_interject_toast">已注入，将随本轮生效</string>
-    <string name="queue_interject_unsupported">当前引擎不支持本轮注入，已保留排队，本轮结束后自动发送</string>
-    <string name="queue_passive_toast">已排队，当前工作结束后自动发送</string>
-    <string name="queue_passive_rejected_toast">未发送：当前会话已暂停（上下文达上限），请先交接</string>
+    <string name="queue_interject_queued_first">已设为优先，当前工作结束后立即处理</string>
+    <string name="queue_delegate_toast">已提交给子代理处理</string>
     <string name="engine_go_login">去浏览器登录</string>
     <string name="engine_resume_hint">历史续接：本会话自动沿 CLI 侧会话续跑，无需手动选择</string>
     <string name="cli_model_builtin_group">引擎模型</string>
@@ -1362,9 +1361,8 @@
     <string name="chat_queue_title">待发送队列（%1$d）</string>
     <string name="chat_queue_remove">移除排队消息</string>
     <string name="chat_queue_edit">编辑排队消息</string>
-    <string name="chat_queue_interject">立即插入给 AI</string>
-    <string name="chat_queue_passive">排队发送（不打断当前工作）</string>
-    <string name="chat_queue_drag">拖拽排序</string>
+    <string name="chat_queue_interject">强制插队</string>
+    <string name="chat_queue_delegate">提交给子代理处理</string>
     <string name="chat_upload_file">上传文件</string>
     <string name="chat_upload_image">上传图片</string>
     <string name="chat_remove_attachment">移除附件</string>    <string name="chat_no_models_hint">暂无可用模型，请在「AI 供应商」中添加</string>

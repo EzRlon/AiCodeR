@@ -3051,13 +3051,27 @@ class AIAgentViewModel @Inject constructor(
         _queuedRequests.value = _queuedRequests.value + (sid to queue.filterNot { it.id == id })
     }
 
-    /** 调整当前会话队列条目的顺序（队列面板拖拽排序）。 */
-    fun moveQueuedRequest(fromIndex: Int, toIndex: Int) {
+    /**
+     * 把当前会话队列中某条消息提交给子代理处理：从队列移除，复用只读旁路助手链路
+     * （建子会话 + PLAN 只读档 + 派发 + 回答合并回主会话），主会话继续跑不被打断。
+     */
+    fun delegateQueuedToSubagent(id: String) {
         val sid = _currentSessionId.value ?: return
         val queue = _queuedRequests.value[sid] ?: return
-        if (fromIndex !in queue.indices || toIndex !in queue.indices || fromIndex == toIndex) return
-        val reordered = queue.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
-        _queuedRequests.value = _queuedRequests.value + (sid to reordered)
+        val req = queue.firstOrNull { it.id == id } ?: return
+        _queuedRequests.value = _queuedRequests.value + (sid to queue.filterNot { it.id == id })
+        android.widget.Toast.makeText(
+            context,
+            R.string.queue_delegate_toast,
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        startReplySidecar(
+            parentId = sid,
+            request = req.request,
+            projectRoot = req.projectRoot.ifEmpty { _currentWorkspace.value },
+            images = req.inputImages,
+            attachments = req.inputAttachments
+        )
     }
 
     /** 编辑当前会话队列条目的文本（队列面板编辑）。 */
@@ -3087,23 +3101,32 @@ class AIAgentViewModel @Inject constructor(
     }
 
     /**
-     * 把当前会话队列中某条消息立即插入正在运行的轮次：从队列移除，转成用户插话通知交给
-     * [deliverSystemEvent]——忙碌时搭车注入本批工具结果，AI 当前轮即可感知；空闲时作为
-     * 新一轮用户消息发送。
+     * 把当前会话队列中某条消息立即插入正在运行的轮次。
+     *
+     * - 内置引擎：从队列移除，转成用户插话通知交给 [deliverSystemEvent]——忙碌时搭车注入
+     *   本批工具结果，AI 当前轮即可感知；空闲时作为新一轮用户消息发送。
+     * - 外部 CLI 引擎：一次回合一个进程、stdin 写完即关，没有「本轮内再注入」的通道，也不
+     *   应打断正在跑的回合（进程内若有长工具/文件改动，杀掉会丢现场）。方案 B：把该消息标记
+     *   [QueuedRequest.isPriority] 并移到队首，[processNextInQueue] 优先消费——当前回合自然
+     *   结束的瞬间该消息立即接管处理，从用户视角接近「马上注意到」，且零中断风险。
      */
     fun interjectQueuedRequest(id: String) {
         val sid = _currentSessionId.value ?: return
         val queue = _queuedRequests.value[sid] ?: return
         val req = queue.firstOrNull { it.id == id } ?: return
-        // 外部 CLI 引擎一次回合一个进程，stdin 写完后立即关闭，没有「本轮内再注入用户消息」的通道。
-        // 原先仍把条目移出队列并提示「随本轮生效」，实际却只能等到回合结束，停止时还可能被清掉。
-        // 保留在队列中，由收尾的 processNextInQueue 正常发送，并明确告知用户。
         if (currentSessionEngine.value != null) {
+            // 外部引擎：提权到队首 + 优先级标记，当前回合结束后立即接管（不杀进程）。
+            val promoted = req.copy(isPriority = true)
+            val updated = queue.filterNot { it.id == id }.toMutableList().apply { add(0, promoted) }
+            _queuedRequests.value = _queuedRequests.value + (sid to updated)
             android.widget.Toast.makeText(
                 context,
-                R.string.queue_interject_unsupported,
+                R.string.queue_interject_queued_first,
                 android.widget.Toast.LENGTH_SHORT
             ).show()
+            // 空闲时立即消费（processNextInQueue 自带守卫：活跃 job 在跑会自动忽略，
+            // 交给当前回合结束后的收尾回调；空闲则马上启动插队消息）。
+            processNextInQueue(sid)
             return
         }
         _queuedRequests.value = _queuedRequests.value + (sid to queue.filterNot { it.id == id })
@@ -3122,37 +3145,6 @@ class AIAgentViewModel @Inject constructor(
                 message = req.request
             )
         )
-    }
-
-    /**
-     * 待发列表「发给主 agent（不打断）」：把这条消息作为独立用户消息排入会话，不打断当前回合。
-     * - 忙碌时：走 [enqueueAgentRequest] 排队，本轮结束后自动发出（不搭车注入本轮，
-     *   否则只在上下文里出现一句、历史里看不到这条消息，用户会以为丢了）；
-     * - 空闲时：同样入队并立即调度，不弹确认、不打断。
-     */
-    fun passiveForwardQueuedRequest(id: String) {
-        val sid = _currentSessionId.value ?: return
-        val queue = _queuedRequests.value[sid] ?: return
-        val req = queue.firstOrNull { it.id == id } ?: return
-        _queuedRequests.value = _queuedRequests.value + (sid to queue.filterNot { it.id == id })
-        val accepted = enqueueAgentRequest(
-            request = req.request,
-            modelRequest = req.modelRequest,
-            currentFile = req.currentFile,
-            selectedCode = req.selectedCode,
-            projectRoot = req.projectRoot.ifEmpty { _currentWorkspace.value },
-            inputImages = req.inputImages,
-            inputAttachments = req.inputAttachments,
-            isAutoTrigger = req.isAutoTrigger,
-            targetSessionId = sid,
-            intentType = req.intentType,
-            persistUserMessage = true
-        )
-        android.widget.Toast.makeText(
-            context,
-            if (accepted) R.string.queue_passive_toast else R.string.queue_passive_rejected_toast,
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
     }
 
     /**
@@ -3225,8 +3217,11 @@ class AIAgentViewModel @Inject constructor(
                 overConcurrencyLimit = overConcurrencyLimit
             )
         ) return
-        val next = queue.firstOrNull() ?: return
-        _queuedRequests.value = _queuedRequests.value + (sessionId to queue.drop(1))
+        // 优先消费 isPriority 的强制插队消息（方案 B：外部引擎不杀进程，
+        // 当前回合结束后第一条就是它）；无优先级标记则按 FIFO 队首。
+        val next = queue.firstOrNull { it.isPriority } ?: queue.firstOrNull() ?: return
+        val consumedRemaining = queue.filterNot { it.id == next.id }
+        _queuedRequests.value = _queuedRequests.value + (sessionId to consumedRemaining)
         executeAgentRequestStream(
             request = next.request,
             modelRequest = next.modelRequest,

@@ -145,8 +145,8 @@ internal fun TokenStatsSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = Spacing.sm, bottom = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                .padding(top = Spacing.sm, bottom = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             TokenStatsTab.entries.forEach { tab ->
                 FilterChip(
@@ -176,7 +176,9 @@ internal fun TokenStatsSection(
                         borderColor = MaterialTheme.semanticColors.subtleBorder,
                         selectedBorderColor = Color.Transparent
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
                 )
             }
         }
@@ -211,7 +213,9 @@ internal fun TokenStatsSection(
                             borderColor = MaterialTheme.semanticColors.subtleBorder,
                             selectedBorderColor = Color.Transparent
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
                     )
                 }
             }

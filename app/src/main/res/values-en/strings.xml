@@ -634,9 +634,8 @@
     <string name="engine_pick_title">Switch engine (applies to this session)</string>
     <string name="engine_switch_running">A turn is running. Stop it before switching.</string>
     <string name="queue_interject_toast">Added. It will take effect in this turn.</string>
-    <string name="queue_interject_unsupported">This engine can\'t inject mid-turn. Kept in the queue and sent after this turn.</string>
-    <string name="queue_passive_toast">Queued. It will be sent automatically when the current work finishes.</string>
-    <string name="queue_passive_rejected_toast">Not sent: this session is paused (context limit reached). Hand off first.</string>
+    <string name="queue_interject_queued_first">Marked as high priority. It will be handled immediately after the current work finishes.</string>
+    <string name="queue_delegate_toast">Delegated to a subagent for processing.</string>
     <string name="engine_builtin_sub">Full tools, teams, annotation, memory, recall</string>
     <string name="engine_go_login">Sign in via browser</string>
     <string name="engine_resume_hint">History resumes automatically from the CLI side session.</string>
@@ -1326,9 +1325,8 @@
     <string name="chat_queue_title">Queue (%1$d)</string>
     <string name="chat_queue_remove">Remove from queue</string>
     <string name="chat_queue_edit">Edit queued message</string>
-    <string name="chat_queue_interject">Insert to AI now</string>
-    <string name="chat_queue_passive">Send to main agent (without interrupting)</string>
-    <string name="chat_queue_drag">Drag to reorder</string>
+    <string name="chat_queue_interject">Force insert</string>
+    <string name="chat_queue_delegate">Delegate to subagent</string>
     <string name="chat_upload_file">Upload File</string>
     <string name="chat_upload_image">Upload Image</string>
     <string name="chat_remove_attachment">Remove attachment</string>    <string name="chat_no_models_hint">No models available, add one in "AI Vendors"</string>

@@ -156,6 +156,9 @@ class LinuxContainerEngine @Inject constructor(
          * provision-script-skipped），App 端仅读它判断是否完成。
          */
         private const val PROVISION_VERSION = "provision-script-v12"
+
+        /** provision.sh 中用户选「手动安装/退出」写入的跳过标记内容（与脚本 PROVISION_SKIPPED 一致）。 */
+        private const val PROVISION_SKIPPED = "provision-script-skipped"
     }
 
     /** 标记基础包已按 [PROVISION_VERSION] 配置完成（内容为版本号，或用户手动安装的跳过标记），按当前 profile 的 rootfs 目录存放（内置/自定义各自独立）。 */
@@ -476,10 +479,26 @@ class LinuxContainerEngine @Inject constructor(
      */
     override fun isProvisioned(): Boolean = isProvisionedFor(currentProfile)
 
+    /** 当前 profile 的初始化是否「已处理」（装完或跳过），供终端启动预检用。 */
+    fun isProvisioningHandled(): Boolean = isProvisioningHandledFor(currentProfile)
+
     /** 按指定 profile 判断基础包配置是否完成（[defaultShell] 据此选 bash/sh）。 */
     fun isProvisionedFor(profile: ContainerProfile): Boolean {
         val marker = provisionMarker(profile)
         return marker.exists() && marker.readText().trim() == PROVISION_VERSION
+    }
+
+    /**
+     * 基础包初始化是否「已处理」：已完成（内容 == [PROVISION_VERSION]）或用户曾跳过
+     * （内容 == [PROVISION_SKIPPED]，选手动安装/退出）。终端首次启动用它决定是否还跑
+     * provision.sh——已处理就不弹初始化菜单，贴合「第一次装完/明确跳过，只要没删 rootfs
+     * 就不再提示」。
+     */
+    fun isProvisioningHandledFor(profile: ContainerProfile): Boolean {
+        val marker = provisionMarker(profile)
+        if (!marker.exists()) return false
+        val state = marker.readText().trim()
+        return state == PROVISION_VERSION || state == PROVISION_SKIPPED
     }
 
     /**

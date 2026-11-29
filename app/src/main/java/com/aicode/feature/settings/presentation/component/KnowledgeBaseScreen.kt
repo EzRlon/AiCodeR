@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -166,12 +167,22 @@ private fun KnowledgeRow(
         TextButton(
             onClick = onClick,
             contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.weight(1f, fill = false),
         ) {
-            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
-        Spacer(modifier = Modifier.weight(1f))
-        IconButton(onClick = onDelete) {
-            Icon(FeatherIcons.Trash2, contentDescription = stringResource(R.string.common_delete))
+        // 删除按钮统一尺寸（48dp 命中区 + 16dp 图标），避免超长文件名把按钮挤出/大小不一
+        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+            Icon(
+                FeatherIcons.Trash2,
+                contentDescription = stringResource(R.string.common_delete),
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

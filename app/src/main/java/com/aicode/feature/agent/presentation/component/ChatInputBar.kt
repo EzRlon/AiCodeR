@@ -309,10 +309,9 @@ internal fun ChatInputBar(
     matchFileMentions: (String) -> List<String> = { emptyList() },
     queuedRequests: List<QueuedRequest> = emptyList(),
     onRemoveQueued: (String) -> Unit = {},
-    onMoveQueued: (Int, Int) -> Unit = { _, _ -> },
     onEditQueued: (QueuedRequest) -> Unit = {},
     onInterjectQueued: (String) -> Unit = {},
-    onPassiveForwardQueued: (String) -> Unit = {},
+    onDelegateQueuedToSubagent: (String) -> Unit = {},
     tokenProgress: Float = 0f,
     tokenEstimated: Boolean = false,
     dashboardState: ProviderDashboardState = ProviderDashboardState.Idle,
@@ -670,10 +669,9 @@ internal fun ChatInputBar(
                     sessionId = sessionId,
                     forceCollapse = forceCollapseDashboard,
                     onRemoveQueued = onRemoveQueued,
-                    onMoveQueued = onMoveQueued,
                     onEditQueued = onEditQueued,
                     onInterjectQueued = onInterjectQueued,
-                    onPassiveForwardQueued = onPassiveForwardQueued
+                    onDelegateQueuedToSubagent = onDelegateQueuedToSubagent
                 )
             }
 
@@ -2072,8 +2070,10 @@ internal fun VoiceHoldStage(
                         textAlign = android.graphics.Paint.Align.CENTER
                         isFakeBoldText = true
                     }
+                    // 两侧翼面都是浅色系（白，激活全透/未激活半透），文字统一用深色保证可读；
+                    // 未激活侧用稍浅的深灰表达「未选中」，激活侧用实黑表达「已选中」，与翼色同系、对比充分。
                     val activeText = android.graphics.Color.argb(235, 20, 20, 20)
-                    val idleText = android.graphics.Color.argb(235, 255, 255, 255)
+                    val idleText = android.graphics.Color.argb(190, 70, 70, 70)
                     paint.color = if (dragTarget == VoiceDragTarget.CANCEL) activeText else idleText
                     canvas.nativeCanvas.drawText(
                         cancelLabel,

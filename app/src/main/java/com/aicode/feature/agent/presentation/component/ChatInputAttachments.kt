@@ -11,7 +11,6 @@ import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,6 +80,7 @@ import compose.icons.feathericons.Menu
 import compose.icons.feathericons.Paperclip
 import compose.icons.feathericons.X
 import compose.icons.feathericons.Bell
+import compose.icons.feathericons.Users
 import compose.icons.feathericons.Zap
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -88,8 +88,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * 待发送队列面板：AI 忙时排队的消息，风格与斜杠命令菜单一致。
- * 内容过长时在面板内部滚动（heightIn 限制 + LazyColumn）；支持长按手柄拖拽排序、
- * 编辑单条、立即插入当前轮次、逐条删除。
+ * 内容过长时在面板内部滚动（heightIn 限制 + LazyColumn）；支持立即插入当前轮次、
+ * 委派子代理、编辑单条、逐条删除。
  */
 @Composable
 internal fun QueuedRequestPanel(
@@ -97,10 +97,9 @@ internal fun QueuedRequestPanel(
     sessionId: String,
     forceCollapse: Boolean = false,
     onRemoveQueued: (String) -> Unit,
-    onMoveQueued: (Int, Int) -> Unit,
     onEditQueued: (QueuedRequest) -> Unit,
     onInterjectQueued: (String) -> Unit,
-    onPassiveForwardQueued: (String) -> Unit = {}
+    onDelegateQueuedToSubagent: (String) -> Unit
 ) {
     // 按会话记忆展开状态；默认展开仅限少量条目：多条队列+仪表盘+输入卡同屏时总高
     // 超出底栏可用空间，无滚动 Column 溢出会挤压末端控制行（发送按钮被压扁，用户反馈 2026-10-18）。
@@ -112,12 +111,6 @@ internal fun QueuedRequestPanel(
         if (queuedRequests.size > 2) isExpanded = false
     }
     val effectiveExpanded = isExpanded && !forceCollapse
-    // 拖拽中读取最新队列与回调：pointerInput 只在 key 变化时重启，用 rememberUpdatedState 避免捕获陈旧值。
-    val currentQueue by rememberUpdatedState(queuedRequests)
-    val moveQueued by rememberUpdatedState(onMoveQueued)
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val rowHeightPx = with(LocalDensity.current) { QueueRowHeight.toPx() }
 
     Surface(
         modifier = Modifier
@@ -169,61 +162,14 @@ internal fun QueuedRequestPanel(
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                 ) {
                     itemsIndexed(queuedRequests, key = { _, req -> req.id }) { index, req ->
-                        val isDragging = draggingId == req.id
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .zIndex(if (isDragging) 1f else 0f)
-                                // 拖拽中才挂位移层；静止时摘层，避免行内文字缓存旧主题色。
-                                .then(
-                                    if (isDragging) Modifier.graphicsLayer { translationY = dragOffset } else Modifier
-                                )
                                 .clip(RoundedCornerShape(Radius.sm))
-                                .background(
-                                    if (isDragging) MaterialTheme.colorScheme.surfaceVariant
-                                    else MaterialTheme.colorScheme.surface
-                                )
+                                .background(MaterialTheme.colorScheme.surface)
                                 .padding(horizontal = Spacing.md, vertical = Spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                FeatherIcons.Menu,
-                                contentDescription = stringResource(R.string.chat_queue_drag),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .pointerInput(req.id) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                draggingId = req.id
-                                                dragOffset = 0f
-                                            },
-                                            onDrag = { change, amount ->
-                                                change.consume()
-                                                dragOffset += amount.y
-                                                val current = currentQueue.indexOfFirst { it.id == req.id }
-                                                if (current != -1) {
-                                                    if (dragOffset > rowHeightPx && current < currentQueue.lastIndex) {
-                                                        moveQueued(current, current + 1)
-                                                        dragOffset -= rowHeightPx
-                                                    } else if (dragOffset < -rowHeightPx && current > 0) {
-                                                        moveQueued(current, current - 1)
-                                                        dragOffset += rowHeightPx
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                draggingId = null
-                                                dragOffset = 0f
-                                            },
-                                            onDragCancel = {
-                                                draggingId = null
-                                                dragOffset = 0f
-                                            }
-                                        )
-                                    }
-                            )
-                            Spacer(Modifier.width(Spacing.sm))
                             Text(
                                 text = "${index + 1}",
                                 style = MaterialTheme.typography.labelLarge,
@@ -266,13 +212,13 @@ internal fun QueuedRequestPanel(
                                 )
                             }
                             IconButton(
-                                onClick = { onPassiveForwardQueued(req.id) },
+                                onClick = { onDelegateQueuedToSubagent(req.id) },
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
-                                    FeatherIcons.Bell,
-                                    contentDescription = stringResource(R.string.chat_queue_passive),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    FeatherIcons.Users,
+                                    contentDescription = stringResource(R.string.chat_queue_delegate),
+                                    tint = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
@@ -306,8 +252,6 @@ internal fun QueuedRequestPanel(
     }
 }
 
-/** 队列行拖拽位移换算基准：内容高度（28dp）+ 上下 padding（Spacing.xs×2）。 */
-private val QueueRowHeight = 36.dp
 
 @Composable
 internal fun PendingAttachmentPreviewList(

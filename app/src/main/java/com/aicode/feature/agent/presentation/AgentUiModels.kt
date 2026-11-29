@@ -279,7 +279,12 @@ data class QueuedRequest(
     /** 消息类型标签键（仅 USER 行）：入队时保留，执行前随清草稿后仍能随请求落库。 */
     val intentType: String? = null,
     /** 是否把本轮用户消息落库；goal 续跑等内部轮次置 false，避免污染会话历史。 */
-    val persistUserMessage: Boolean = true
+    val persistUserMessage: Boolean = true,
+    /**
+     * 强制插队标记（方案 B）：外部 CLI 引擎一次回合一个进程、不打断当前回合，把该消息
+     * 标为优先，[processNextInQueue] 在当前回合结束后第一时间消费它（优先于 FIFO）。
+     */
+    val isPriority: Boolean = false
 )
 
 /** 会话级持续目标（goal）的 UI 快照：文本、状态与已续跑轮数。 */
