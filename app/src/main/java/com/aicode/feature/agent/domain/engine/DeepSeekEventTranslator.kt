@@ -46,6 +46,8 @@ internal class DeepSeekEventTranslator(
         var emittedAny = false
         /** 本回合是否已发过 text 事件：final.text 只在没有 text 时兜底补发，避免重复。 */
         var hadText = false
+        /** ACP 链路的助手文本累积（agent_message_chunk 增量拼接，收尾落整段）。 */
+        val assistant = StringBuilder()
     }
 
     internal fun parseLine(line: String, acc: TurnAccumulator): List<AgentEvent> {

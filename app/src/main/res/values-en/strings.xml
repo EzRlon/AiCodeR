@@ -2052,6 +2052,8 @@
     <string name="store_empty">Nothing found — try another keyword</string>
     <string name="store_error_load">Failed to load — check your network</string>
     <string name="store_error_search">Search failed — check your network</string>
+    <string name="store_error_search_no_result">No matching skills found. The store is currently an English skill marketplace — try an English keyword, or browse the list below</string>
+    <string name="store_error_mcp_search_too_short">MCP search requires at least 3 characters</string>
     <string name="store_error_rate_limited">The store is rate-limiting requests. Try again in %1$d s</string>
     <string name="store_error_rate_limited_later">The store is rate-limiting requests. Please try again later</string>
     <string name="store_error_blocked">The store is behind a security check and cannot be reached right now. Please try again later</string>

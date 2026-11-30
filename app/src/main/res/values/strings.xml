@@ -2081,6 +2081,8 @@
     <string name="store_empty">没有找到内容，试试更换关键词</string>
     <string name="store_error_load">加载失败，请检查网络</string>
     <string name="store_error_search">搜索失败，请检查网络</string>
+    <string name="store_error_search_no_result">没有找到匹配的技能。商店当前为英文技能市场，试试英文关键词，或参考下方列表</string>
+    <string name="store_error_mcp_search_too_short">MCP 搜索至少输入 3 个字符</string>
     <string name="store_error_rate_limited">商店请求过于频繁，请 %1$d 秒后重试</string>
     <string name="store_error_rate_limited_later">商店请求过于频繁，请稍后重试</string>
     <string name="store_error_blocked">商店服务启用了安全校验，暂时无法访问，请稍后再试</string>

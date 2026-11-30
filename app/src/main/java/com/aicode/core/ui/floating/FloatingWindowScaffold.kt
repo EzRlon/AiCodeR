@@ -155,7 +155,8 @@ fun FloatingWindowScaffold(
         }
         // 顶部边界取状态栏下沿：edge-to-edge 下若允许拖到 0，标题栏会落进状态栏触摸区，
         // 按钮点不到、窗口也拖不回来（几何还会被持久化）。
-        val statusBarDp = with(density) { WindowInsets.statusBars.getBottom(density).toDp() }
+        // 状态栏 inset 在屏幕顶部，必须取 getTop（getBottom 恒为 0，等于没拦，浮窗会被拖进状态栏）。
+        val statusBarDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
         val maxX = (parentWidth - 56.dp).coerceAtLeast(0.dp)
         val minY = statusBarDp.coerceAtMost((parentHeight - 56.dp).coerceAtLeast(0.dp))
         val maxY = (parentHeight - 56.dp).coerceAtLeast(minY)

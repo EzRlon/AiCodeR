@@ -230,7 +230,7 @@ class StoreViewModel @Inject constructor(
                 .collectLatest { (query, tab) ->
                     if (tab == StoreKind.MCP && query.isNotBlank()) {
                         delay(400)
-                        search()
+                        search(fromSubmit = false)
                     }
                 }
         }
@@ -251,8 +251,11 @@ class StoreViewModel @Inject constructor(
         _state.update { it.copy(query = query) }
     }
 
-    /** 执行搜索：技能走 claudemarket 全库搜索，MCP 走官方 Registry 的 search 参数（服务端筛选）。 */
-    fun search() {
+    /**
+     * 执行搜索：技能走 claudemarket 全库搜索，MCP 走官方 Registry 的 search 参数（服务端筛选）。
+     * [fromSubmit]：true = 搜索框放大镜/回车显式触发（短词给提示），false = 输入停顿自动触发（静默）。
+     */
+    fun search(fromSubmit: Boolean = true) {
         val q = _state.value.query.trim()
         if (q.isBlank()) {
             // 清空搜索回到浏览
@@ -262,6 +265,15 @@ class StoreViewModel @Inject constructor(
         }
         when (_state.value.tab) {
             StoreKind.MCP -> {
+                // 官方 Registry 要求 search 至少 3 个字符（少于会回 422 Unprocessable）。
+                // 短词不发请求、列表保持浏览态不变；显式提交时给提示，输入过程自动触发静默。
+                if (q.length < 3) {
+                    _state.update { it.copy(searching = false, error = null) }
+                    if (fromSubmit) {
+                        _state.update { it.copy(message = context.getString(R.string.store_error_mcp_search_too_short)) }
+                    }
+                    return
+                }
                 searchMcp(q)
                 return
             }
@@ -289,6 +301,15 @@ class StoreViewModel @Inject constructor(
                             popularity = it.popularity,
                             detailUrl = it.url
                         )
+                    }
+                    if (skills.isEmpty()) {
+                        // 搜索无匹配：保留浏览列表不被清空（用户「一搜列表就没了」的痛点），
+                        // 用一次性提示说明明确原因：claudemarket 是英文市场，中文词通常搜不到。
+                        _state.update { it.copy(loading = false, searching = false, error = null) }
+                        if (fromSubmit) {
+                            _state.update { it.copy(message = context.getString(R.string.store_error_search_no_result)) }
+                        }
+                        return@fold
                     }
                     _state.update { it.copy(items = skills, loading = false, searching = false, hasMore = false) }
                     refreshInstalled()

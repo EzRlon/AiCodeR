@@ -42,30 +42,32 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * DeepSeek Harness（dsh）桥接（引擎切换四期）。
+ * DeepSeek Harness（dsh）桥接（引擎切换四期；2026-11-30 由 headless 切换 ACP profile）。
  *
- * 每个用户回合在 PRoot 容器内起一个 headless 一次性进程：
- * `dsh --profile headless --json --permission-mode <workspace-write|danger-full-access>
- *  --approval-policy never [--session-id <dshSid>] [--patch <overlay>]`
- * 提示词经 stdin 传入（位置参数有 MAX_ARG_STRLEN 上限），stdout 的 NDJSON 事件流
- * （session → status → tool_call/tool_result → text/thinking → final，已在 dsh 0.2.x
- * headless README 核实）翻译成 [AgentEvent]，落库 / 停止 / 队列 / UI 状态机全部复用本体链路。
+ * 每个用户回合在 PRoot 容器内起一个 ACP 一次性进程：
+ * `dsh [--patch <overlay> …] --profile acp`
+ * stdin/stdout 全双工 JSON-RPC（换行分隔），会话生命周期：
+ * initialize → session/new|session/resume → session/prompt → session/update 事件流 →
+ * prompt 响应的 stopReason 终态。事件经 [AcpEventTranslator] 翻译成 [AgentEvent]，
+ * 落库 / 停止 / 队列 / UI 状态机全部复用本体链路。协议层封装见 [DeepSeekAcpClient]。
  *
  * 与 Codex 桥的同构与差异（协议决定，非缺漏）：
- * - 同构：一次性进程 + NDJSON stdout；无逐 token 文本增量（text 在步骤提交点整段到达）；
- *   无实时审批通道（headless 的 --approval-policy 只有 ask|never，必须 never），仅
- *   aicode_bridge 数据工具经 [PermissionBridgeServer] 的 kind:data 通道回调 App。
- * - 凭据：headless 禁用托管凭据存储，只认启动环境变量 DEEPSEEK_API_KEY（env → cwd/.env →
- *   $DSH_HOME/.env）。App 内 DeepSeek 型供应商的 Key 经进程环境注入。
- * - 会话续接：`--session-id` 直接接受外部 id（要求 ^[A-Za-z0-9][A-Za-z0-9_-]{7,}$，且续接时
- *   cwd/preset 必须一致；未知 id 直接报错）。App 侧以事件 session.sessionId 为准持久化映射
- *   （dsh-threads.json），传入 id 仅作为兜底骨架。
- * - MCP 与模型选择都没有独立 flag：统一走 `--patch` Cordis overlay——aicode_bridge 与用户
- *   自装 MCP 以 @deepseek-ai/dsh-mcp-client entry 挂载（工具名 mcp__<server>__<tool>，与
- *   Claude Code 同形）；会话选定模型经 @deepseek-ai/dsh-agent-default-model 覆盖默认路由。
- * - 图片不支持：headless 只接受文本 task（未提供 -i 类入口），发图会静默忽略并记日志。
- * - 无 todo / 子代理事件：dsh headless 不暴露对应事件，App 侧不镜像待办、不派发子代理
- *   （编排守则里成员仅作分工参考，与 Codex 同策略）。
+ * - 同构：一次性进程；无实时审批通道（ACP 权限请求由 [DeepSeekAcpClient.autoApprove]
+ *   自动放行第一个选项），aicode_bridge 数据工具经 [PermissionBridgeServer] 的 kind:data
+ *   通道回调 App。
+ * - 凭据：dsh 只认启动环境变量 DEEPSEEK_API_KEY（env → cwd/.env → $DSH_HOME/.env）。
+ *   App 内 DeepSeek 型供应商的 Key 经进程环境注入。
+ * - 会话续接：session/resume（参数 sessionId+cwd，cwd 不一致/不可续接时抛错），
+ *   失败自动转全新回合。App 侧以 session/new|resume 的 id 为准持久化映射
+ *   （dsh-threads.json），映射在会话 id 确定时即落盘（onSessionReady）。
+ * - MCP 与模型选择没有独立 flag：统一走 `--patch` Cordis overlay（launcher 层 flag，
+ *   必须在 --profile 之前）——aicode_bridge 与用户自装 MCP 以 @deepseek-ai/dsh-mcp-client
+ *   entry 挂载（工具名 mcp__<server>__<tool>，与 Claude Code 同形）；会话选定模型经
+ *   @deepseek-ai/dsh-agent-default-model 覆盖默认路由。
+ * - 图片支持：以 base64 ImageContent 块随 prompt 直传（仅在 initialize 上报
+ *   promptCapabilities.image=true 时；未上报（模型不支持/未认证）回退纯文本）。
+ * - 无 todo / 子代理事件：ACP 事件流（15 种 session/update）不暴露对应事件，App 侧
+ *   不镜像待办、不派发子代理（编排守则里成员仅作分工参考，与 Codex 同策略）。
  */
 @Singleton
 class DeepSeekBridge @Inject constructor(
@@ -109,6 +111,9 @@ class DeepSeekBridge @Inject constructor(
 
     /** NDJSON 翻译器（纯逻辑，单测直测）：send_file 交付物经 deliveryRegistry 提取。 */
     private val translator = DeepSeekEventTranslator { sessionId -> deliveryRegistry.drain(sessionId) }
+
+    /** ACP JSON-RPC 客户端（acp profile 会话层）。 */
+    private val acpClient = DeepSeekAcpClient()
 
     private fun threadsPath(): String = bridgeDir() + THREADS_FILE
 
@@ -186,7 +191,7 @@ class DeepSeekBridge @Inject constructor(
      * 跑一个用户回合。[resume] 为 true 时先尝试 `--session-id` 续接（映射缺失或续接失败自动转全新回合）。
      * [model] 经 patch overlay 配置 agent-default-model；[providerId] 对齐透传的 Key。
      * [mode] 为会话工作模式，映射到 `--permission-mode` 档位。
-     * [images] 被 headless 忽略（只接受文本 task）；[attachments] 以容器路径告知。
+     * [images] 经 ACP 图片 ContentBlock 直传（模型不支持时 dsh 未上报能力则回退纯文本）；[attachments] 以容器路径告知。
      */
     fun runTurn(
         sessionId: String,
@@ -199,9 +204,6 @@ class DeepSeekBridge @Inject constructor(
         images: List<com.aicode.feature.agent.domain.model.AgentImage> = emptyList(),
         attachments: List<AgentAttachment> = emptyList()
     ): Flow<AgentEvent> = flow {
-        if (images.isNotEmpty()) {
-            FileLogger.i(TAG, "dsh headless 不支持图片输入，忽略 ${images.size} 张图（sid=$sessionId）")
-        }
         // 跨进程同会话串行：锁被其它存活进程持有时等待（最多 60s），绝不并行 spawn。
         val acquired = withTimeoutOrNull(60_000L) {
             while (!sessionLock.tryAcquire(sessionId)) delay(500)
@@ -215,7 +217,7 @@ class DeepSeekBridge @Inject constructor(
             if (resume) {
                 var emittedAny = false
                 try {
-                    runTurnOnce(sessionId, userRequest, projectPath, model, resume = true, providerId = providerId, engineMode = engineMode, attachments = attachments).collect {
+                    runTurnOnce(sessionId, userRequest, projectPath, model, resume = true, providerId = providerId, engineMode = engineMode, images = images, attachments = attachments).collect {
                         emittedAny = true
                         emit(it)
                     }
@@ -223,10 +225,10 @@ class DeepSeekBridge @Inject constructor(
                     // 已向下游发过事件就不重试：重试会重复落库/重复展示（与 ClaudeCodeBridge 同一纪律）
                     if (emittedAny) throw RuntimeException("续接回合中途失败且已产出事件，不重试: ${e.message}", e)
                     FileLogger.w(TAG, "dsh 续接会话缺失，转全新回合重试: ${e.message}")
-                    runTurnOnce(sessionId, userRequest, projectPath, model, resume = false, providerId = providerId, engineMode = engineMode, attachments = attachments).collect { emit(it) }
+                    runTurnOnce(sessionId, userRequest, projectPath, model, resume = false, providerId = providerId, engineMode = engineMode, images = images, attachments = attachments).collect { emit(it) }
                 }
             } else {
-                runTurnOnce(sessionId, userRequest, projectPath, model, resume = false, providerId = providerId, engineMode = engineMode, attachments = attachments).collect { emit(it) }
+                runTurnOnce(sessionId, userRequest, projectPath, model, resume = false, providerId = providerId, engineMode = engineMode, images = images, attachments = attachments).collect { emit(it) }
             }
         } finally {
             sessionLock.release(sessionId)
@@ -243,6 +245,7 @@ class DeepSeekBridge @Inject constructor(
         resume: Boolean,
         providerId: String? = null,
         engineMode: String? = null,
+        images: List<com.aicode.feature.agent.domain.model.AgentImage> = emptyList(),
         attachments: List<AgentAttachment> = emptyList()
     ): Flow<AgentEvent> = flow {
         val bridgeToken = permissionBridgeServer.newToken()
@@ -272,18 +275,15 @@ class DeepSeekBridge @Inject constructor(
 
         val args = buildList {
             // --patch 是 launcher 层 flag，必须在 --profile 之前（--profile 之后的参数
-            // 归 headless app，它不认 --patch，实测报 unknown option）；实测中该顺序
+            // 归 app，它不认 --patch，实测报 unknown option）；实测中该顺序
             // 决定 patch overlay 是否被加载，模型路由/桥工具都会静默失效。
             add("--patch"); add(bridgeDir() + PATCH_FILE)
             // 商店安装的 MCP（EngineTargetInstaller 管理，append-only 块）；不存在时由
             // writePatchOverlay 保底建为空列表，避免 launcher 层因缺文件报错。
             add("--patch"); add(com.aicode.feature.store.domain.EngineTargetInstaller.DSH_STORE_MCP_PATCH)
-            add("--profile"); add("headless")
-            add("--json")
-            add("--permission-mode"); add(permissionMode)
-            // headless 无实时审批通道：固定 never，可写性由 --permission-mode 档位控制
-            add("--approval-policy"); add("never")
-            if (effectiveResume) { add("--session-id"); add(requireNotNull(resumeThreadId)) }
+            // ACP profile：JSON-RPC over stdio，原生支持图片 ContentBlock（headless 驱动层
+            // 只收文本 task，无图片入口——见 DeepSeekAcpClient 头注释的协议事实）。
+            add("--profile"); add("acp")
         }
 
         val extraEnv = buildMap {
@@ -366,54 +366,54 @@ class DeepSeekBridge @Inject constructor(
 
         val acc = translator.turnAccumulator(sessionId)
         try {
-            withContext(Dispatchers.IO) {
-                val w = process.outputStream.bufferedWriter()
-                w.write(task)
-                w.write("\n")
-                w.flush()
-                w.close()
-            }
-
-            var gotResult = false
-            val reader = process.inputStream.bufferedReader()
-            var persistedThreadId: String? = null
-            while (!gotResult) {
-                val line = withContext(Dispatchers.IO) {
+            // ACP 链路：stdin/stdout 都是 JSON-RPC（headless 的「stdin 写 task、stdout 读 NDJSON」
+            // 一次性协议作废）。事件经 AcpEventTranslator 翻译，终态由 prompt 响应的 stopReason 驱动。
+            val result = acpClient.runTurn(
+                process = process,
+                cwd = if (projectPath.isNullOrBlank()) "/root" else containerWorkspacePath(),
+                task = task,
+                images = images,
+                resumeThreadId = resumeThreadId,
+                onSessionReady = { dshSid ->
+                    // dsh 会话 id 一确定就落盘：回合中途 App 被杀也能续接（不只依赖 finally）
+                    acc.threadId = dshSid
+                    persistThreadId(sessionId, dshSid)
+                },
+                onEvent = { update ->
                     lastActivity.set(System.currentTimeMillis())
-                    reader.readLine()
-                } ?: break
-                if (line.isBlank()) continue
-                for (event in translator.parseLine(line, acc)) {
-                    acc.emittedAny = true
-                    emit(event)
-                    if (event is AgentEvent.Completed || event is AgentEvent.Failed) gotResult = true
-                }
-                // session 事件一出现就落盘：回合中途 App 被杀也能续接，不只依赖 finally
-                acc.threadId?.takeIf { it != persistedThreadId }?.let { id ->
-                    persistedThreadId = id
-                    persistThreadId(sessionId, id)
-                }
-                // 整轮用量落账（status.step_start 承载 token 用量）：发一条空内容 AssistantText 承载，
-                // 复用 VM 既有 addTokenUsage 链路，记忆图谱/统计页由此看到 DeepSeek 会话消耗。
-                acc.pendingUsage?.let { usage ->
-                    acc.pendingUsage = null
-                    if (usage.inputTokens > 0 || usage.outputTokens > 0) {
-                        emit(
-                            AgentEvent.AssistantText(
-                                content = "",
-                                inputTokens = usage.inputTokens,
-                                outputTokens = usage.outputTokens,
-                                cachedInputTokens = usage.cachedInputTokens,
-                                cacheCreationTokens = usage.cacheCreationTokens
-                            )
-                        )
+                    val translated = AcpEventTranslator.translate(update, acc)
+                    val pendingAttachments = if (translated.any {
+                            it is AgentEvent.ToolCallFinished && !it.isError &&
+                                it.toolName.contains(DeepSeekEventTranslator.SEND_FILE_TOOL) && it.attachments.isEmpty()
+                        }
+                    ) {
+                        runCatching { deliveryRegistry.drain(sessionId) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
                     }
+                    for (event in translated) {
+                        acc.emittedAny = true
+                        // send_file 交付物：ToolCallFinished 后立即补挂 drain 结果（桥持有 deliveryRegistry）
+                        if (event is AgentEvent.ToolCallFinished && !event.isError &&
+                            event.toolName.contains(DeepSeekEventTranslator.SEND_FILE_TOOL) &&
+                            event.attachments.isEmpty()
+                        ) {
+                            emit(event.copy(attachments = pendingAttachments))
+                        } else {
+                            emit(event)
+                        }
+                    }
+                    // dsh 会话 id 落盘（session/new 响应之外，update 里若带 sessionId 也兜底记录）
+                    acc.threadId?.takeIf { it.isNotBlank() }?.let { persistThreadId(sessionId, it) }
+                },
+                requestKill = { runCatching { process.destroy() } }
+            )
+            when (result) {
+                is AcpTurnResult.Completed -> emit(AgentEvent.Completed)
+                is AcpTurnResult.Failed -> {
+                    val tail = synchronized(stderrTail) { stderrTail.toString() }
+                    throw translator.classifyEarlyExit(tail, result.error)
                 }
-            }
-
-            if (!gotResult) {
-                val tail = synchronized(stderrTail) { stderrTail.toString() }
-                throw translator.classifyEarlyExit(tail, acc.lastError)
             }
         } finally {
             killOnCancel?.dispose()
@@ -421,7 +421,7 @@ class DeepSeekBridge @Inject constructor(
             watchdog.cancel()
             processRegistry.unregister(sessionId, process)
             runCatching { process.destroyForcibly() }
-            // session 事件在认证前就发出：即便回合失败，映射也已建立，下回合可续接
+            // 会话映射在 runTurn 内已落盘；此处兜底（回合失败也要保住映射供下回合续接）
             acc.threadId?.let { persistThreadId(sessionId, it) }
         }
     }
