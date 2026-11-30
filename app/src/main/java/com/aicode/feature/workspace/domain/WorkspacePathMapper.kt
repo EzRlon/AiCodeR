@@ -6,6 +6,7 @@ import com.aicode.feature.settings.data.repository.ContainerSettingsRepository
 import com.aicode.feature.workspace.data.repository.WorkspaceRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -51,10 +52,16 @@ class WorkspacePathMapper @Inject constructor(
     private var currentProfile: ContainerProfile = ContainerProfile.BUILTIN_ALPINE
 
     init {
+        // collect 无兜底时上游 DataStore 读异常会沿线程 UncaughtExceptionHandler 走（Android 即崩溃），
+        // 故此处必须 catch：读取失败保持最近一次 profile 值，等下一次正常通知再更新。
         CoroutineScope(Dispatchers.IO).launch {
-            containerSettingsRepository.activeProfileFlow.collect { profile ->
-                currentProfile = profile
-            }
+            containerSettingsRepository.activeProfileFlow
+                .catch {
+                    // 保持 currentProfile 不变：启动首帧已是内置 Alpine，降级可用
+                }
+                .collect { profile ->
+                    currentProfile = profile
+                }
         }
     }
 

@@ -119,6 +119,9 @@ object ActiveStreamGuardRegistry {
     }
 }
 
+/** 首包超时先关流后宽限，宽限期内尝试自行结束；逾期才强制取消任务。 */
+private const val FIRST_CONTENT_FORCE_CANCEL_GRACE_MS = 1_500L
+
 @OptIn(InternalCoroutinesApi::class)
 suspend fun withFirstContentTimeout(
     timeoutMs: Long,
@@ -139,6 +142,12 @@ suspend fun withFirstContentTimeout(
                 delay(timeoutMs)
                 if (guard.expire()) {
                     timedOut.set(true)
+                    // 先关底层流让阻塞中的 readLine 抛 IOException，走干净的重试路径；
+                    // 直接 cancel 会把在途 emit 一并打断，Flow 发射状态被污染后，
+                    // 重试循环里 emit Retrying 必抛 "exception transparency is violated"，重试永不生效。
+                    guard.closeBody()
+                    // 兕底：极少数 emit 挂起不被 closeBody 解除时，宽限后仍强制取消（宁可失败不可挂死）。
+                    delay(FIRST_CONTENT_FORCE_CANCEL_GRACE_MS)
                     attemptJob.cancel(CancellationException("First content timeout"))
                 }
             }
@@ -151,6 +160,9 @@ suspend fun withFirstContentTimeout(
                 handle.dispose()
             }
         }
+        // closeBody 解除阻塞后 block 可能正常返回（如挂起的 latch 等待），try 内无人抛异常——
+        // 超时已发生就必须转换为 SocketTimeoutException 走重试，不能静默当作成功。
+        if (timedOut.get()) throw SocketTimeoutException("First content timeout after ${timeoutMs}ms")
     } catch (e: Throwable) {
         coroutineContext.ensureActive()
         if (timedOut.get()) throw SocketTimeoutException("First content timeout after ${timeoutMs}ms")
