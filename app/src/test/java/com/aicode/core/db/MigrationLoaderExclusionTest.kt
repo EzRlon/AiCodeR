@@ -26,7 +26,7 @@ class MigrationLoaderExclusionTest {
             .map { it.groupValues[1].toInt() }
             .toSet()
 
-        val kotlinVersions = Regex("""migrations\.add\(Migration\d+To(\d+)\(\)\)""").findAll(source)
+        val kotlinVersions = Regex("""Migration\d+To(\d+)\(\)""").findAll(source)
             .map { it.groupValues[1].toInt() }
             .toSet()
         assertTrue("MigrationLoader 里没解析到任何 Kotlin 迁移注册", kotlinVersions.isNotEmpty())
