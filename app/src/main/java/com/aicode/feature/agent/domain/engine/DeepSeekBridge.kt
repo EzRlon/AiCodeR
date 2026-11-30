@@ -269,10 +269,6 @@ class DeepSeekBridge @Inject constructor(
             FileLogger.i(TAG, "无 dsh session 映射，按全新回合执行: sid=$sessionId")
         }
 
-        // dsh 的外部 session id 契约：^[A-Za-z0-9][A-Za-z0-9_-]{7,}$。App sessionId 常为 UUID，
-        // 统一 sanitize 成合法形态；真实续接 id 以事件 session.sessionId 为准（映射落盘）。
-        val fallbackDshSid = "ai-" + sessionId.replace(Regex("[^A-Za-z0-9_-]"), "-")
-
         val args = buildList {
             // --patch 是 launcher 层 flag，必须在 --profile 之前（--profile 之后的参数
             // 归 app，它不认 --patch，实测报 unknown option）；实测中该顺序
